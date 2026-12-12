@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vigil · mixed-criticality bedside monitor on QNX</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo">◉</span> Vigil <span class="sub">bed 4 · simulated patient</span></div>
+  <div id="platform" class="platform">connecting…</div>
+  <div id="clock" class="clock"></div>
+</header>
+
+<div id="banner" class="banner quiet"><span id="banner-text">No active alarms</span></div>
+
+<main>
+  <section class="monitor">
+    <div class="trace">
+      <div class="label ecg">II <small>ECG · 25 mm/s</small></div>
+      <div class="cv"><canvas id="c-ecg"></canvas></div>
+      <div class="num ecg"><small>HR</small><b id="hr">--</b><i>bpm</i></div>
+    </div>
+    <div class="trace">
+      <div class="label pleth">Pleth</div>
+      <div class="cv"><canvas id="c-pleth"></canvas></div>
+      <div class="num pleth"><small>SpO₂</small><b id="spo2">--</b><i>%</i></div>
+    </div>
+    <div class="trace">
+      <div class="label resp">Resp</div>
+      <div class="cv"><canvas id="c-resp"></canvas></div>
+      <div class="num resp"><small>RR</small><b id="rr">--</b><i>rpm</i></div>
+    </div>
+
+    <div class="row2">
+      <div class="card ai">
+        <h3>AI copilot <span class="tag untrusted">untrusted · advisory only</span></h3>
+        <div id="ai-class" class="ai-class">warming up…</div>
+        <div class="bars">
+          <div class="bar"><span>Stable</span><div><i id="p0"></i></div><em id="pv0"></em></div>
+          <div class="bar"><span>AFib</span><div><i id="p1"></i></div><em id="pv1"></em></div>
+          <div class="bar"><span>Deteriorating</span><div><i id="p2"></i></div><em id="pv2"></em></div>
+        </div>
+        <div class="kv small" id="ai-meta"></div>
+      </div>
+      <div class="card scen">
+        <h3>Patient scenario <span class="tag">writes /dev/vitals/ctl</span></h3>
+        <div class="btns" id="scenarios">
+          <button data-s="nsr">Normal</button>
+          <button data-s="afib">AFib</button>
+          <button data-s="deteriorate">Deteriorating</button>
+          <button data-s="tachy">Tachy</button>
+          <button data-s="brady">Brady</button>
+          <button data-s="vtach" class="danger">VTach</button>
+          <button data-s="vfib" class="danger">VFib</button>
+          <button data-s="asystole" class="danger">Asystole</button>
+          <button data-s="lead off">Lead off</button>
+          <button data-s="lead on">Lead on</button>
+        </div>
+        <div class="kv small">truth: <b id="truth">-</b></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="system">
+    <div class="card">
+      <h3>Processes <span class="tag">QNX microkernel · each its own address space</span></h3>
+      <table class="procs" id="procs"></table>
+      <div id="failsafe" class="failsafe hidden">GUARDIAN FAILSAFE — independent alarm path engaged</div>
+    </div>
+
+    <div class="card">
+      <h3>Safety path latency <span class="tag">acquisition → alarm decision, every sample</span></h3>
+      <div class="lat-head">
+        <div><small>p50</small><b id="l50">-</b></div>
+        <div><small>p99</small><b id="l99">-</b></div>
+        <div><small>p99.9</small><b id="l999">-</b></div>
+        <div><small>max</small><b id="lmax">-</b></div>
+        <div><small>&gt; 2 ms budget</small><b id="lover">-</b></div>
+      </div>
+      <canvas id="c-hist"></canvas>
+      <div class="kv small" id="lat-meta"></div>
+    </div>
+
+    <div class="card chaos">
+      <h3>Break things <span class="tag">the AI misbehaves; the alarm path must not care</span></h3>
+      <div class="btns">
+        <button data-c="storm" class="toggle" id="b-storm">CPU storm</button>
+        <button data-c="crash">Crash AI</button>
+        <button data-c="hang">Hang AI</button>
+        <button data-c="leak">Leak memory</button>
+        <button data-c="escalate">Escalate priority</button>
+        <button id="b-kill" class="danger">Kill driver</button>
+      </div>
+      <div class="btns">
+        <button id="b-naive" class="toggle">Ablation: guardian at AI priority</button>
+        <button id="b-reset">Reset stats</button>
+      </div>
+    </div>
+
+    <div class="card log">
+      <h3>Event log</h3>
+      <ol id="events"></ol>
+    </div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

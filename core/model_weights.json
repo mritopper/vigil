@@ -1,0 +1,35 @@
+{
+ "accuracy": 0.9971710166088702,
+ "confusion": [
+  [
+   10852,
+   0,
+   54
+  ],
+  [
+   0,
+   4620,
+   0
+  ],
+  [
+   8,
+   0,
+   6382
+  ]
+ ],
+ "classes": [
+  "STABLE",
+  "AFIB",
+  "DETERIORATING"
+ ],
+ "features": [
+  "hr_mean_30s",
+  "rr_cv_30s",
+  "rmssd_norm_30s",
+  "pnn50_30s",
+  "spo2_mean_30s",
+  "spo2_slope_per_min_90s",
+  "hr_slope_per_min_120s",
+  "resp_rate_30s"
+ ]
+}

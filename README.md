@@ -121,6 +121,7 @@ slay copilot                                          # sentinel restarts it; Gu
 ## Known limits
 
 - **Emulated target.** QEMU runs QNX without hardware acceleration on a desktop OS that isn't real-time, so host scheduling adds latency spikes. The comparison between configurations is meaningful; the absolute numbers are not a certification of anything. Real hardware is the next step.
+- **Rare stalls.** A longer run (50,734 samples, no CPU flood) had a worst case of 14.5 ms, with 15 samples over budget. Once, with no fault injected, the Guardian and the copilot both missed heartbeats together, and the sentinel raised the failsafe and restarted the Guardian in 17 ms. A pause of the whole emulator is the likely cause, but I haven't confirmed it.
 - **Shared telemetry is writable.** All processes map one shared-memory block for dashboard statistics, and the copilot's mapping is read-write. It also holds the ablation switch. The Guardian takes its samples from the driver and not from this block, but a product would give the copilot a separate region and drop the ablation switch.
 - **Everything starts as root.** The copilot drops abilities rather than running under its own user and a `secpol` policy.
 - **The failsafe is a flag on the dashboard.** A real device would drive independent alarm hardware.

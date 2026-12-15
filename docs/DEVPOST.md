@@ -74,7 +74,7 @@ Much of the safety here comes from structure: priorities, locked abilities and s
 - Run a real sensor front end on a Raspberry Pi.
 
 ## Honest limits
-All patient data is synthetic, from Vigil's own simulator. The target is emulated, so the latency numbers compare configurations and don't certify anything. The copilot can also still write to the shared dashboard statistics; see "Known limits" in the README. This is a research demo, not a medical device.
+All patient data is synthetic, from Vigil's own simulator. The target is emulated, so the latency numbers compare configurations and don't certify anything. A longer run had a 14.5 ms worst case, and once the Guardian missed heartbeats with no fault injected and was restarted in 17 ms, probably because the whole emulator paused. The copilot can also still write to the shared dashboard statistics; see "Known limits" in the README. This is a research demo, not a medical device.
 
 ## Evidence of QNX use
 See the "Evidence of QNX use" table in the README. It maps each QNX feature to the file and function that uses it:

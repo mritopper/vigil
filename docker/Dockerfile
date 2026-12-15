@@ -6,7 +6,7 @@ FROM --platform=linux/amd64 ubuntu:22.04
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       build-essential make git python3 python3-pip ca-certificates \
-      openssh-client sshpass rsync file bc cpio xz-utils \
+      openssh-client sshpass rsync file bc cpio xz-utils less qemu-utils qemu-system-arm iproute2 net-tools \
     && rm -rf /var/lib/apt/lists/*
 
 ARG USER_NAME=dev

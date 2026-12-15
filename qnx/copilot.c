@@ -129,6 +129,11 @@ int main(void) {
     pthread_getschedparam(pthread_self(), &pol, &sp);
     st->cop.priority = sp.sched_priority;
     st->cop.mem_bytes = 0;
+    /* forget the previous instance's verdict: show "warming up" until we have our own */
+    st->cop.inferences = 0;
+    st->cop.cls = 0;
+    memset(st->cop.p, 0, sizeof st->cop.p);
+    memset(st->cop.feat, 0, sizeof st->cop.feat);
     printf("copilot: running at priority %d\n", sp.sched_priority);
     fflush(stdout);
 
@@ -168,7 +173,7 @@ int main(void) {
             }
         second:
             st->cop.heartbeat++;
-            if (sen != -1) MsgSendPulse(sen, PRIO_HEARTBEAT, PC_HEARTBEAT, PROC_COPILOT);
+            if (sen != -1) MsgSendPulse(sen, PRIO_COPILOT_HB, PC_HEARTBEAT, PROC_COPILOT);
             chaos(st->sen.chaos);
         }
     }

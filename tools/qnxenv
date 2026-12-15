@@ -2,8 +2,8 @@
 # Run a command inside the x86_64 Linux QNX build container with the SDP sourced.
 #   tools/qnxenv make -C qnx            # cross-compile for QNX
 #   tools/qnxenv bash                   # interactive shell
-# Requires: Docker Desktop, QNX SDP 8.0 at ~/qnx800 (+ "QNX SDP Host Tools (Linux 64-bit)"),
-#           and a QNX Everywhere license activated in QNX Software Center (~/.qnx).
+# Requires: Docker (Colima works), QNX SDP 8.0 at ~/qnx800, and an activated license in ~/.qnx.
+# The hostname and MAC address are fixed so the container always looks like the same machine.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 SDP="${QNX_SDP:-$HOME/qnx800}"
@@ -18,7 +18,8 @@ fi
 [ -f "$SDP/qnxsdp-env.sh" ] || { echo "QNX SDP not found at $SDP (set QNX_SDP=...)" >&2; exit 1; }
 
 TTY=(); [ -t 0 ] && TTY=(-it)
-exec docker run --rm "${TTY[@]}" --platform linux/amd64 \
+exec docker run --rm ${TTY[@]+"${TTY[@]}"} --platform linux/amd64 \
+  --hostname vigil-build --mac-address 02:42:ac:11:00:42 \
   -v "$SDP:/home/dev/qnx800" \
   -v "$HOME/.qnx:/home/dev/.qnx" \
   -v "$HERE:/work" -w /work \

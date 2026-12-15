@@ -1,97 +1,93 @@
-# Codelab: Developing for QNX 8.0 on an Apple Silicon Mac, with native-speed QEMU and your first resource manager
+# Codelab: Run QNX 8.0 on an Apple Silicon Mac and write your first resource manager
 
-**Time:** about 60 minutes (most of it downloads) · **You need:** an M-series Mac, a free QNX Everywhere license · **You'll build:** a QNX 8.0 aarch64 virtual machine that boots in seconds under Apple's Hypervisor framework, plus a tiny resource manager, `/dev/hello`, that you write, cross-compile, deploy and test.
+**You need:** an M-series Mac, about 10 GB of disk space and a free QNX license.
+**You'll build:** a QNX 8.0 aarch64 virtual machine, and `/dev/hello`, a small resource manager you write, cross-compile and run on it.
 
-QNX SDP 8.0's host tools run on Linux x86_64 and Windows, not macOS. The usual workaround is an x86_64 Docker container for compiling. Running the target in that container is slow, though, because QEMU gets translated twice: once by Rosetta and once by QEMU's own software CPU. This codelab splits the work:
+The QNX SDP 8.0 tools run on Linux x86_64 and Windows, not macOS. So we'll split the work:
 
-- **Compile** in an x86_64 Linux container (Rosetta, via Colima).
-- **Run** QNX in native macOS QEMU with HVF, so the aarch64 guest runs directly on the M-series CPU.
+- **Compile** in an x86_64 Linux container.
+- **Run** QNX in QEMU, installed directly on the Mac.
 
----
+Tested in December 2026 with SDP 8.0, QNX Software Center 2.0.4, QEMU 11.1.4 and macOS 15.
 
-## 1. Install the QNX SDP with QNX Software Center (10 min)
+## 1. Get a license
 
-1. Request a QNX Everywhere license at qnx.com (non-commercial, free).
-2. Install **QNX Software Center for macOS**, sign in, and activate your license. It is stored in `~/.qnx`.
-3. **Add Installation → QNX SDP 8.0**, with the install directory set to `~/qnx800`.
-4. Under the new installation's **Available** tab, add **QNX SDP Host Tools (Linux 64-bit)**.
+1. Create a myQNX account at [qnx.com](https://www.qnx.com/account/login.html).
+2. Open **http://www.qnx.com/products/everywhere/** and request the non-commercial license. If the page acts as if you're logged out, check that the address starts with `http://`. In my testing the `https://` version didn't see the login.
+3. In the [License Manager](https://www.qnx.com/account/dashboard/), click **Accept License**. Then click **Users → Deploy**, enter your own email and save. Downloads stay locked until you do this.
+4. Download **QNX Software Center, Linux Hosts** from the [download page](https://www.qnx.com/download/group.html?programid=29178).
 
-Check the result: `ls ~/qnx800/qnxsdp-env.sh ~/qnx800/host/linux/x86_64/usr/bin/qcc` should print both paths.
-
-## 2. A build container that actually runs on Apple Silicon (10 min)
-
-If you have an older Intel build of Docker Desktop, or Homebrew under `/usr/local`, it runs under Rosetta and often can't start its VM. Use the native Homebrew in `/opt/homebrew` and Colima with Apple's Virtualization framework and Rosetta:
+## 2. Make a Linux build container
 
 ```bash
-/opt/homebrew/bin/brew install colima docker qemu
+brew install colima docker qemu
 colima start --vm-type vz --vz-rosetta --cpu 4 --memory 6 --disk 40
-docker context use colima
-docker run --rm --platform linux/amd64 ubuntu:22.04 uname -m      # -> x86_64
 ```
 
-`--vz-rosetta` lets x86_64 Linux binaries run at near-native speed inside the VM. That's what makes the SDP's Linux host tools usable.
+Use an Apple Silicon Homebrew (`/opt/homebrew`). `--vz-rosetta` lets the x86_64 tools run through Rosetta instead of slow emulation.
 
-Create a small image with a user whose UID matches yours, so files you build are owned by you. A minimal `Dockerfile`:
-
-```dockerfile
-FROM --platform=linux/amd64 ubuntu:22.04
-RUN apt-get update && apt-get install -y --no-install-recommends \
-      build-essential python3 openssh-client sshpass file bc cpio xz-utils && rm -rf /var/lib/apt/lists/*
-ARG USER_ID=501
-ARG GROUP_ID=20
-RUN (getent group $GROUP_ID || groupadd -g $GROUP_ID hostgrp) && useradd -m -u $USER_ID -g $GROUP_ID dev
-USER dev
-WORKDIR /work
-```
-
-Then add a one-line wrapper, `qnxenv`, that runs any command with the SDP environment loaded:
+Build the image from [`docker/Dockerfile`](../docker/Dockerfile) in this repo:
 
 ```bash
-#!/usr/bin/env bash
-exec docker run --rm -it --platform linux/amd64 \
-  -v "$HOME/qnx800:/home/dev/qnx800" -v "$HOME/.qnx:/home/dev/.qnx" -v "$PWD:/work" -w /work \
-  qnx-build bash -lc 'source /home/dev/qnx800/qnxsdp-env.sh >/dev/null && "$@"' _ "$@"
+docker build --platform linux/amd64 -t vigil-qnx-build --build-arg USER_ID=$(id -u) --build-arg GROUP_ID=$(id -g) docker
 ```
+
+## 3. Install the SDP from the command line
+
+Put the installer in `~/qnx-install`, then start a shell in the container. Keep the hostname and MAC address the same every time, so the container always looks like the same machine to the license system.
 
 ```bash
-docker build --platform linux/amd64 --build-arg USER_ID=$(id -u) --build-arg GROUP_ID=$(id -g) -t qnx-build .
-chmod +x qnxenv && ./qnxenv qcc -V          # lists the gcc_nto* targets
+mkdir -p ~/qnx800 ~/.qnx ~/qnx-install
+docker run --rm -it --platform linux/amd64 --hostname qnx-build --mac-address 02:42:ac:11:00:42 \
+  -v ~/qnx-install:/home/dev/qnx-install -v ~/qnx800:/home/dev/qnx800 -v ~/.qnx:/home/dev/.qnx \
+  vigil-qnx-build bash
 ```
 
-`~/.qnx` is mounted too, because the license lives there.
-
-## 3. Build a QNX 8.0 image for QEMU (5 min)
-
-`mkqnximage` generates a complete bootable system: an IFS (image filesystem), plus system and data partitions. It runs in the container:
+Inside the container:
 
 ```bash
-mkdir -p qnximage && cd qnximage
-../qnxenv mkqnximage --type=qemu --arch=aarch64le --hostname=qnx --build
-ls output/
+cd ~/qnx-install
+bash ./qnx-setup-2.0.4-*-linux.run disable-auto-start ~/qnx-install/qsc   # read and accept the license
+read -r -p "myQNX email: " U; read -r -s -p "Password: " P
+qsc() { ~/qnx-install/qsc/qnxsoftwarecenter/qnxsoftwarecenter_clt -myqnx.user "$U" -myqnx.password "$P" "$@"; }
+qsc -syncLicenseKeys                       # fetch your license
+qsc -listLicenseKeys                       # if it says the key isn't activated:
+qsc -addLicenseKey <your key>
+qsc -mirrorBaseline qnx800
+qsc -installBaseline com.qnx.qnx800 -destination ~/qnx800
+for p in host.mkqnximage target.driver.virtio target.qemuvirt; do
+  qsc -destination ~/qnx800 -installPackage com.qnx.qnx800.$p
+done
 ```
 
-Options you pass are saved in `local/options`. Later runs only need the options you're changing. `mkqnximage --options` shows the current set.
+The base install is several gigabytes. `target.qemuvirt` is easy to miss: it contains `startup-qemu-virt`, and without it the image build stops with *"Host file 'startup-qemu-virt' not available"*.
 
-## 4. Boot it with native QEMU + HVF (2 min)
+## 4. Build and boot QNX
 
-Point the Mac's own `qemu-system-aarch64` at the IFS and disk in `output/`. Check `ls output` for the exact file names your SDP version produces.
+Back on the Mac, [`tools/qnxenv`](../tools/qnxenv) runs any command in the container with the SDP loaded. It mounts this repo at `/work`.
 
 ```bash
-qemu-system-aarch64 \
-  -machine virt,gic-version=3 -accel hvf -cpu host -smp 4 -m 1G \
-  -kernel output/<ifs file> \
-  -drive file=output/<disk file>,if=none,id=d0,format=raw -device virtio-blk-device,drive=d0 \
-  -netdev user,id=n0,hostfwd=tcp::2222-:22,hostfwd=tcp::8080-:8080 -device virtio-net-device,netdev=n0 \
-  -nographic
+tools/qnxenv bash -c 'mkdir -p build/hello && cd build/hello && mkqnximage --noprompt --type=qemu --arch=aarch64le --hostname=hello --build'
 ```
 
-- **`-accel hvf -cpu host`** runs guest code directly on the M-series cores. Compare boot time with `-accel tcg -cpu cortex-a57`.
-- **User-mode networking with `hostfwd`** needs no root, bridge or tap. `ssh -p 2222 root@localhost` reaches the guest. The default image is a development image: password `root`, root ssh allowed. Never ship it.
-- To exit QEMU, press `Ctrl-a x`.
+`mkqnximage` writes a boot image (`output/ifs.bin`) and a disk (`output/disk-qemu`). Boot them with the same machine and devices its own launcher uses, but with user-mode networking, which needs no root and works on macOS:
 
-## 5. Write a resource manager: `/dev/hello` (15 min)
+```bash
+cd build/hello
+qemu-system-aarch64 -machine virt-7.2 -accel tcg,thread=multi -cpu cortex-a76 -smp 2 -m 1G \
+  -kernel output/ifs.bin \
+  -drive file=output/disk-qemu,if=none,id=d0,format=raw -device virtio-blk-device,drive=d0 \
+  -netdev user,id=n0,hostfwd=tcp::2223-:22 -device virtio-net-device,netdev=n0 \
+  -object rng-random,filename=/dev/urandom,id=rng0 -device virtio-rng-device,rng=rng0 -nographic
+```
 
-On QNX almost every device or service is a user-space process that **registers a path** with the process manager. Clients use ordinary `open`/`read`/`write`, which the kernel turns into messages to your process. Save this as `hello.c`:
+Keep the devices in this order, because the image expects the disk and random-number device at fixed addresses. Boot takes about 20 seconds. Press `Ctrl-a` then `x` to quit.
+
+**Why not `-accel hvf`?** Apple's accelerator would be faster, but it needs the GICv3 interrupt controller, and QNX's startup code stops there with an assertion in `gic_v3.c`.
+
+## 5. Write `/dev/hello`
+
+On QNX, most drivers and services are ordinary processes that **register a path**. Clients use `open`, `read` and `write`, and the kernel delivers those calls as messages. Save this as `build/hello/hello.c`:
 
 ```c
 #include <errno.h>
@@ -143,54 +139,55 @@ int main(void) {
 }
 ```
 
-Cross-compile in the container and copy the binary to the running guest:
+Compile it, copy it over and log in (the development image's root password is `root`; never ship an image like this):
 
 ```bash
-./qnxenv qcc -Vgcc_ntoaarch64le -o hello hello.c
-scp -P 2222 hello root@localhost:/data/home/root/ 2>/dev/null || scp -P 2222 hello root@localhost:/tmp/
+tools/qnxenv qcc -Vgcc_ntoaarch64le -o build/hello/hello build/hello/hello.c
+scp -P 2223 build/hello/hello root@localhost:/data/home/root/
+ssh -p 2223 root@localhost
 ```
 
-Try it on the target:
+On QNX:
 
 ```bash
-ssh -p 2222 root@localhost
-./hello &                                  # registers /dev/hello (root is needed to attach a path)
-cat /dev/hello                             # -> hello from QNX
-echo "QNX on a Mac, at native speed" > /dev/hello
-cat /dev/hello
-ls -l /dev/hello; pidin -p hello           # it's just a process; slay it and the path disappears
+/data/home/root/hello &
+cat /dev/hello                       # hello from QNX
+echo "QNX on a Mac" > /dev/hello
+cat /dev/hello                       # QNX on a Mac
+pidin -p hello                       # it's just a process
+slay hello                           # stop it, and the path disappears
 ```
 
-What's happening:
+What happened:
 
-- `cat` calls `open("/dev/hello")`. The process manager resolves the path to your process's channel.
-- Each `read()` becomes an `_IO_READ` message, and `dispatch_handler` routes it to `io_read`.
-- Your `MsgReply` unblocks `cat` with the data. The `iofunc_*` defaults handle `stat`, permissions and `close`.
+- `open("/dev/hello")` was resolved to your process.
+- Each `read()` arrived as an `_IO_READ` message, and `dispatch_handler` passed it to `io_read`.
+- `MsgReply` unblocked `cat` with the data. The `iofunc_*` defaults handled permissions, `stat` and `close`.
 
-If your driver crashes, it's a single process restarting, not a kernel panic.
+If this driver crashes, the kernel keeps running and you restart one process.
 
-## 6. Bake it into the image at boot (5 min)
+## 6. Start it at boot
 
-Add `mkqnximage` *snippets* in `qnximage/local/snippets/`:
+`mkqnximage` reads *snippets* from `local/snippets`. From the repo root:
 
 ```bash
-# data_files.custom: files for the /data partition (mkqnx6fsimg buildfile syntax)
-echo "[uid=0 gid=0 perms=0755] hello=/work/hello" > qnximage/local/snippets/data_files.custom
-# post_start.custom: ksh commands run at the end of boot
-echo "/data/hello &" > qnximage/local/snippets/post_start.custom
-cd qnximage && ../qnxenv mkqnximage --build
+echo '[uid=0 gid=0 perms=0755] hello=/work/build/hello/hello' > build/hello/local/snippets/data_files.custom
+echo '/data/hello &' > build/hello/local/snippets/post_start.custom
+tools/qnxenv bash -c 'cd build/hello && mkqnximage --build'
 ```
 
-Reboot QEMU. `/dev/hello` is there before you log in.
+Quit QEMU, boot again, and `/dev/hello` is there when you log in.
 
 ## Where to go next
 
-- Give your resource manager a timer: `timer_create` with a `SIGEV_PULSE` event, plus `pulse_attach`, makes a periodic sampling driver. Park blocked readers and reply when data arrives. [Vigil's `vitalsd`](../qnx/vitalsd.c) does this at 250 Hz.
-- Separate critical and non-critical work using priorities above 63 and `procmgr_ability(... PROCMGR_AOP_DENY | PROCMGR_AOP_LOCK ...)`. [Vigil's `copilot.c`](../qnx/copilot.c) shows how.
+- **Periodic data:** use `timer_create` with a pulse, park blocked readers, and reply when data arrives. [`qnx/vitalsd.c`](../qnx/vitalsd.c) does this at 250 Hz.
+- **Mixing critical and untrusted code:** run critical work above priority 63 and take abilities away from the rest with `procmgr_ability`. See [`qnx/copilot.c`](../qnx/copilot.c).
 
 ## Troubleshooting
 
-- **`docker: Cannot connect to the Docker daemon`**: run `colima start` and `docker context use colima`.
-- **`qcc: license not found`**: check that `~/.qnx` is mounted and the license is activated in QNX Software Center.
-- **QEMU says `hvf` is not supported**: you're running an Intel (`/usr/local`) QEMU under Rosetta. Use `/opt/homebrew/bin/qemu-system-aarch64`.
-- **No network in the guest**: check that the image uses a virtio-net driver. Look at `ifconfig` in the guest, or try `-device virtio-net-pci`.
+| Problem | Fix |
+|---|---|
+| "License key is not activated" | Run `-addLicenseKey` with the key shown by `-listLicenseKeys`. |
+| Install sits at "Installing com.qnx.qnx800" without downloading | Pass your myQNX login on that command too. Every download needs it. |
+| `HVF does not support GICv2 emulation` | Use `-accel tcg`, as above. |
+| `Cannot connect to the Docker daemon` | Run `colima start`, then `docker context use colima`. |

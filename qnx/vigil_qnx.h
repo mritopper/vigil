@@ -16,6 +16,7 @@
 #define PRIO_SENTINEL   65
 #define PRIO_HEARTBEAT  65      /* pulses to sentinel */
 #define PRIO_COPILOT    10      /* AI: best-effort */
+#define PRIO_COPILOT_HB 60      /* copilot heartbeats: must stay <= 63, it has dropped PROCMGR_AID_PRIORITY */
 #define PRIO_GATEWAY    12      /* UI / telemetry: above the AI so the screen stays live, far below safety */
 
 /* Pulse codes delivered to the sentinel's channel. */

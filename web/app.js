@@ -66,7 +66,7 @@ function render(s) {
   const g = s.grd, c = s.cop;
   $('hr').textContent = g.hr > 0 ? Math.round(g.hr) : '--';
   $('spo2').textContent = g.spo2 > 0 ? g.spo2 : '--';
-  $('rr').textContent = c.feat && c.feat[7] > 0 ? Math.round(c.feat[7]) : '--';
+  $('rr').textContent = c.inferences && c.feat && c.feat[7] >= 4 && c.feat[7] <= 60 ? Math.round(c.feat[7]) : '--';
 
   // alarm banner: ONLY the Guardian drives alarms
   const act = (g.active || []).slice().sort((a, b) => b.prio - a.prio);

@@ -41,10 +41,10 @@ static struct { int rcvid; struct vocb *ocb; size_t maxbytes; } waiters[MAX_WAIT
 static int nwait;
 
 static iofunc_attr_t a_ecg, a_ctl, a_status;
-static iofunc_mount_t mount;
+static iofunc_mount_t vmount;
 static sim_t sim;
 static vigil_state_t *st;
-static uint64_t t_first, ticks;
+static uint64_t t_last, ticks;
 
 static IOFUNC_OCB_T *ocb_calloc(resmgr_context_t *ctp, IOFUNC_ATTR_T *attr) {
     (void)ctp;
@@ -57,7 +57,7 @@ static void ocb_free(IOFUNC_OCB_T *o) {
     if (o->hdr.attr == &a_ecg && st && st->drv.readers) st->drv.readers--;
     free(o);
 }
-static iofunc_funcs_t ocb_funcs = { _IOFUNC_NFUNCS, ocb_calloc, ocb_free };
+static iofunc_funcs_t ocb_funcs = { .nfuncs = _IOFUNC_NFUNCS, .ocb_calloc = ocb_calloc, .ocb_free = ocb_free };
 
 /* Reply with as many queued samples as fit; returns 0 if nothing was available. */
 static int reply_samples(int rcvid, struct vocb *o, size_t maxbytes) {
@@ -174,11 +174,11 @@ static int io_unblock(resmgr_context_t *ctp, io_pulse_t *msg, RESMGR_OCB_T *ocb)
 static int on_tick(message_context_t *ctp, int code, unsigned flags, void *handle) {
     (void)ctp; (void)code; (void)flags; (void)handle;
     uint64_t now = vigil_now_ns();
-    if (ticks == 0) t_first = now;
-    else if (st) {
-        uint64_t nominal = t_first + ticks * VIGIL_PERIOD_NS;
-        hist_add(&st->drv.tick_jitter, now > nominal ? now - nominal : nominal - now, 0);
+    if (ticks && st) {                        /* jitter = |actual interval - 4 ms| */
+        uint64_t dt = now - t_last;
+        hist_add(&st->drv.tick_jitter, dt > VIGIL_PERIOD_NS ? dt - VIGIL_PERIOD_NS : VIGIL_PERIOD_NS - dt, 0);
     }
+    t_last = now;
     ticks++;
 
     vitals_sample_t *s = &ring[head % RING];
@@ -222,12 +222,12 @@ int main(int argc, char **argv) {
     ra.nparts_max = 2;
     ra.msg_max_size = 2048;
 
-    memset(&mount, 0, sizeof mount);
-    mount.funcs = &ocb_funcs;
+    memset(&vmount, 0, sizeof vmount);
+    vmount.funcs = &ocb_funcs;
     iofunc_attr_init(&a_ecg, S_IFCHR | 0444, NULL, NULL);
     iofunc_attr_init(&a_ctl, S_IFCHR | 0666, NULL, NULL);
     iofunc_attr_init(&a_status, S_IFCHR | 0444, NULL, NULL);
-    a_ecg.mount = a_ctl.mount = a_status.mount = &mount;
+    a_ecg.mount = a_ctl.mount = a_status.mount = &vmount;
 
     if (resmgr_attach(dpp, &ra, VITALS_DEV_ECG, _FTYPE_ANY, 0, &cf, &iof, &a_ecg) == -1 ||
         resmgr_attach(dpp, &ra, VITALS_DEV_CTL, _FTYPE_ANY, 0, &cf, &iof, &a_ctl) == -1 ||

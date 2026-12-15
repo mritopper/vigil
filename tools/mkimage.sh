@@ -20,8 +20,6 @@ cd "$IMG"
 
 # Files for the data partition (mkqnx6fsimg buildfile format: [attrs] target=host).
 {
-  echo "[uid=0 gid=0 dperms=0755 type=dir] vigil"
-  echo "[uid=0 gid=0 dperms=0755 type=dir] vigil/web"
   for b in sentinel vitalsd guardian copilot gateway; do
     echo "[uid=0 gid=0 perms=0755] vigil/$b=$BIN/$b"
   done
@@ -37,6 +35,8 @@ export VIGIL_PLATFORM="$PLATFORM"
 /data/vigil/sentinel /data/vigil /data/vigil/web > /data/vigil/vigil.log 2>&1 &
 SH
 
-mkqnximage --type=qemu --arch="$ARCH" --hostname=vigil --build
+# SSH_IDENT=<public key> bakes a key in so you can log in without the default password.
+mkqnximage --noprompt --type=qemu --arch="$ARCH" --hostname=vigil --cpu=4 --ram=1G \
+  --ip=dhcp --ssh-ident="${SSH_IDENT:-none}" --build
 echo
-echo "Image built in $IMG/output. Run it with tools/run-qemu.sh (native macOS, HVF)."
+echo "Image built in $IMG/output. Run it with tools/run-qemu.sh (macOS or Linux)."

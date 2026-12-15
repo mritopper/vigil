@@ -9,6 +9,7 @@
 #include <string.h>
 #include <unistd.h>
 #include <sys/neutrino.h>
+#include <sys/dispatch.h>
 #include <sys/utsname.h>
 #include "vigil_qnx.h"
 #include "../core/http.h"
